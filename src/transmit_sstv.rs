@@ -72,7 +72,7 @@ mod tests {
         let (camera, log) = FakeCamera::boxed();
         let mut audio = FakeAudio::new();
 
-        transmit_sstv(&mut vec![Some(camera)], &mut audio).expect("transmission");
+        transmit_sstv(&mut [Some(camera)], &mut audio).expect("transmission");
 
         assert_eq!(
             log.calls(), // contains all method calls of FakeCamera
