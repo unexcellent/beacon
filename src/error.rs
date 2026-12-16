@@ -21,6 +21,13 @@ pub enum Error {
     CspInit,
     /// Raised when a camera returned an empty image.
     EmptyImage,
+    /// Raised when the image downlink has no camera to capture from.
+    ImageCameraMissing,
+    /// Raised when JPEG-encoding the downlink image fails.
+    ImageEncode,
+    /// Raised when even the smallest downlink resolution exceeds the size budget.
+    /// Fields: smallest encoded size, budget, both in bytes.
+    ImageTooLarge(u32, u32),
     /// Raised when an error with the ESP32 hardware occurred.
     Peripheral,
     /// Raised if the RGB camera failed to initialize.

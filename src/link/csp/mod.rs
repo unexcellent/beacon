@@ -16,8 +16,9 @@ use std::time::Duration;
 
 use super::kiss;
 
-/// CSP's standard ping/echo service port.
-const PING_PORT: u8 = 1;
+/// libcsp's built-in service ports: CMP (0), ping (1), process list (2), free
+/// memory (3), reboot (4), free buffers (5) and uptime (6).
+const SERVICE_PORTS: core::ops::RangeInclusive<u8> = 0..=6;
 
 /// Consecutive RX read failures tolerated before [`CspLink::poll`] reports an
 /// [`CspError::Rx`]. With the 100 ms retry pacing this means one report per
@@ -112,12 +113,13 @@ pub struct CspLinkConfig {
 }
 
 /// A CSP node with a KISS serial interface as its default route, answering
-/// pings via libcsp's built-in service handler. Owns the RX transport `R` and
+/// the standard CSP services (see [`SERVICE_PORTS`]) via libcsp's built-in
+/// service handler, backed by the hooks in [`arch`]. Owns the RX transport `R` and
 /// pumps it in [`poll`](Self::poll).
 pub struct CspLink<R> {
     node: libcsp::CspNode,
     iface: libcsp::interface::InterfaceHandle,
-    ping_sock: libcsp::Socket,
+    service_sock: libcsp::Socket,
     rx: R,
     decoder: kiss::KissDecoder,
     /// Consecutive RX read failures, reset by every successful read.
@@ -134,6 +136,7 @@ impl<R: SerialRead> CspLink<R> {
             .address(config.address)
             .hostname(config.hostname)
             .model(config.model)
+            .revision(&firmware_version())
             .init()
             .map_err(|_| CspError::Init)?;
 
@@ -144,12 +147,15 @@ impl<R: SerialRead> CspLink<R> {
         unsafe { (*iface.c_iface_ptr()).addr = config.address };
         unsafe { libcsp::route::set_default(iface.c_iface_ptr()).map_err(|_| CspError::Init)? };
 
-        let ping_sock = Self::bind_socket(PING_PORT)?;
+        let mut service_sock = libcsp::Socket::new(libcsp::socket_opts::NONE);
+        for port in SERVICE_PORTS {
+            service_sock.bind(port).map_err(|_| CspError::Init)?;
+        }
 
         Ok(Self {
             node,
             iface,
-            ping_sock,
+            service_sock,
             rx,
             decoder: kiss::KissDecoder::new(),
             rx_errors: 0,
@@ -178,7 +184,8 @@ impl<R: SerialRead> CspLink<R> {
     }
 
     /// Pump the RX line once: read available bytes, KISS-decode every complete
-    /// packet and route it (injecting into the node and answering pings). Blocks
+    /// packet and route it (injecting into the node and answering service
+    /// requests). Blocks
     /// up to the transport's read timeout, so it is meant to be called in a
     /// loop. Fails with [`CspError::Rx`] only after [`MAX_RX_ERRORS`] consecutive
     /// read failures; a timeout with no bytes is a successful empty poll.
@@ -208,21 +215,31 @@ impl<R: SerialRead> CspLink<R> {
         Ok(())
     }
 
-    /// Inject one received packet: route it and answer any pending pings.
+    /// Inject one received packet: route it and answer any pending service
+    /// requests.
     /// The arch glue relies on route_work running after every rx (see [`arch`]).
     fn inject(&mut self, packet: libcsp::Packet) {
         self.iface.rx(packet);
         let _ = self.node.route_work();
-        self.service_ping();
+        self.handle_services();
     }
 
-    fn service_ping(&mut self) {
-        while let Some(conn) = self.ping_sock.accept(0) {
+    fn handle_services(&mut self) {
+        while let Some(conn) = self.service_sock.accept(0) {
             while let Some(pkt) = conn.read(0) {
                 conn.handle_service(pkt);
             }
         }
     }
+}
+
+/// The running app's version string, reported as the CMP ident revision
+/// (libcsp truncates it to 19 characters).
+fn firmware_version() -> String {
+    let description = unsafe { &*esp_idf_sys::esp_app_get_description() };
+    unsafe { core::ffi::CStr::from_ptr(description.version.as_ptr()) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Log one received packet at debug level (the outgoing side logs at info from

@@ -10,6 +10,14 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, Ordering};
 use std::collections::VecDeque;
 
+/// Layout of libcsp's `csp_timestamp_t`, which the clock hooks receive as an
+/// untyped pointer.
+#[repr(C)]
+struct CspTimestamp {
+    tv_sec: u32,
+    tv_nsec: u32,
+}
+
 struct EspQueue {
     buf: VecDeque<Vec<u8>>,
     item_size: usize,
@@ -100,6 +108,34 @@ unsafe impl libcsp::CspArch for EspArch {
 
     fn queue_size(&self, queue: *mut c_void) -> usize {
         unsafe { &*(queue as *const EspQueue) }.buf.len()
+    }
+
+    fn memfree_hook(&self) -> u32 {
+        unsafe { esp_idf_sys::esp_get_free_heap_size() }
+    }
+
+    fn reboot_hook(&self) {
+        unsafe { esp_idf_sys::esp_restart() };
+    }
+
+    fn clock_get_time(&self, time: *mut c_void) {
+        let mut now = esp_idf_sys::timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+        };
+        unsafe { esp_idf_sys::gettimeofday(&mut now, core::ptr::null_mut()) };
+        let time = unsafe { &mut *(time as *mut CspTimestamp) };
+        time.tv_sec = now.tv_sec as u32;
+        time.tv_nsec = now.tv_usec as u32 * 1_000;
+    }
+
+    fn clock_set_time(&self, time: *const c_void) -> i32 {
+        let time = unsafe { &*(time as *const CspTimestamp) };
+        let now = esp_idf_sys::timeval {
+            tv_sec: time.tv_sec as _,
+            tv_usec: (time.tv_nsec / 1_000) as _,
+        };
+        unsafe { esp_idf_sys::settimeofday(&now, core::ptr::null()) }
     }
 }
 

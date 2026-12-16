@@ -33,11 +33,14 @@ pub fn transmit_sstv(
     Ok(())
 }
 
-/// Capture the current frame from every present camera, dropping empty slots.
+/// Capture the current frame from every present camera at the Robot36
+/// resolution, dropping empty slots.
 fn capture_images(cameras: &mut [Option<Box<dyn Camera>>]) -> Vec<Image> {
+    let (width, height) = ROBOT_36.resolution();
+    let resolution = (width as usize, height as usize);
     cameras
         .iter_mut()
-        .filter_map(|slot| capture_image(slot.as_deref_mut()))
+        .filter_map(|slot| capture_image(slot.as_deref_mut(), resolution))
         .collect()
 }
 
@@ -76,7 +79,13 @@ mod tests {
 
         assert_eq!(
             log.calls(), // contains all method calls of FakeCamera
-            ["power_on", "calibrate", "receive_frame", "power_off"]
+            [
+                "set_output_resolution",
+                "power_on",
+                "calibrate",
+                "receive_frame",
+                "power_off"
+            ]
         );
         assert_eq!(audio.completed_transmissions(), 1);
         assert!(audio.samples > 0);

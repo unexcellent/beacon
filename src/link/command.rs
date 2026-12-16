@@ -15,6 +15,8 @@ const UPDATE_CMD_END: u8 = 0x03;
 /// `receive` for the application to execute.
 pub enum Command {
     Sstv,
+    /// Capture an RGB image and downlink it as a JPEG over the payload link.
+    Image,
     /// A firmware update was announced with the given chunk size.
     UpdateAnnounced(u16),
     /// A firmware update session starts, expecting this many bytes in total.

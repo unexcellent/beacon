@@ -12,10 +12,13 @@ use crate::camera::{Camera, Image};
 use crate::error::Result;
 use crate::link::{Command, CommandLink, Message};
 
-/// Robot36 expects a 320x240 frame, so build one that `Encoder::new` accepts.
-pub(crate) fn fake_robot36_frame() -> Image {
-    let (w, h) = (320, 240);
-    Image::from_pixels(w, h, vec![RgbPixel::new(0, 128, 255); w * h])
+/// A `width`x`height` frame with a colour gradient, so it is not trivially
+/// compressible.
+pub(crate) fn fake_frame((width, height): (usize, usize)) -> Image {
+    let pixels = (0..height)
+        .flat_map(|y| (0..width).map(move |x| RgbPixel::new((x % 256) as u8, (y % 256) as u8, 128)))
+        .collect();
+    Image::from_pixels(width, height, pixels)
 }
 
 /// The order of lifecycle calls a [`FakeCamera`] received, e.g.
@@ -48,16 +51,22 @@ pub(crate) fn missing_camera() -> Option<Box<dyn Camera>> {
     None
 }
 
-/// A camera that records its lifecycle calls and yields a fixed frame.
+/// A camera that records its lifecycle calls and yields a [`fake_frame`] at the
+/// requested output resolution.
 pub(crate) struct FakeCamera {
     log: CallLog,
+    resolution: (usize, usize),
 }
 
 impl FakeCamera {
     /// Returns the boxed camera and a handle to its call log.
     pub(crate) fn boxed() -> (Box<dyn Camera>, CallLog) {
         let log = CallLog::new();
-        (Box::new(Self { log: log.clone() }), log)
+        let camera = Self {
+            log: log.clone(),
+            resolution: (320, 240),
+        };
+        (Box::new(camera), log)
     }
 }
 
@@ -68,12 +77,16 @@ impl Camera for FakeCamera {
     fn power_off(&mut self) {
         self.log.append_call("power_off");
     }
+    fn set_output_resolution(&mut self, resolution: (usize, usize)) {
+        self.log.append_call("set_output_resolution");
+        self.resolution = resolution;
+    }
     fn calibrate(&mut self) {
         self.log.append_call("calibrate");
     }
     fn receive_frame(&mut self) -> Image {
         self.log.append_call("receive_frame");
-        fake_robot36_frame()
+        fake_frame(self.resolution)
     }
 }
 
@@ -152,6 +165,11 @@ impl FakeLink {
     pub(crate) fn sent_kinds(&self) -> Vec<&'static str> {
         self.sent.borrow().iter().map(message_kind).collect()
     }
+
+    /// The messages sent so far.
+    pub(crate) fn sent(&self) -> std::cell::Ref<'_, Vec<Message>> {
+        self.sent.borrow()
+    }
 }
 
 impl CommandLink for FakeLink {
@@ -172,6 +190,9 @@ fn message_kind(m: &Message) -> &'static str {
         Message::Busy => "BUSY",
         Message::Booted(_) => "BOOTED",
         Message::Error(_) => "ERROR",
+        Message::ImageBegin { .. } => "IMAGE_BEGIN",
+        Message::ImageData { .. } => "IMAGE_DATA",
+        Message::ImageEnd => "IMAGE_END",
     }
 }
 

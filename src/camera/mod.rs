@@ -44,6 +44,9 @@ pub trait Camera {
     /// Return the sensor to a low-power idle state.
     fn power_off(&mut self);
 
+    /// Set the `(width, height)` that subsequent frames are rendered at.
+    fn set_output_resolution(&mut self, resolution: (usize, usize));
+
     /// Capture and discard warm-up frames so the sensor / on-chip filters settle.
     /// Each implementation knows how many frames it needs.
     fn calibrate(&mut self);
@@ -51,8 +54,10 @@ pub trait Camera {
     /// Receive a single frame as a ready-to-encode image.
     fn receive_frame(&mut self) -> Image;
 
-    /// Capture a frame from turned off state and turn the camera back off.
-    fn capture(&mut self) -> Image {
+    /// Capture a frame at `resolution` from turned off state and turn the
+    /// camera back off.
+    fn capture(&mut self, resolution: (usize, usize)) -> Image {
+        self.set_output_resolution(resolution);
         self.power_on();
         self.calibrate();
         let image = self.receive_frame();
@@ -61,7 +66,11 @@ pub trait Camera {
     }
 }
 
-/// Capture one frame, or None if the camera is unavailable (failed to initialize).
-pub fn capture_image<C: Camera + ?Sized>(camera: Option<&mut C>) -> Option<Image> {
-    camera.map(|cam| cam.capture())
+/// Capture one frame at `resolution`, or None if the camera is unavailable
+/// (failed to initialize).
+pub fn capture_image<C: Camera + ?Sized>(
+    camera: Option<&mut C>,
+    resolution: (usize, usize),
+) -> Option<Image> {
+    camera.map(|cam| cam.capture(resolution))
 }

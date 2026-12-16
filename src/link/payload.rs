@@ -57,6 +57,9 @@ impl<R: SerialRead> PayloadLink<R> {
                 if pkt.data().starts_with(b"SSTV") {
                     log::info!("CMD: SSTV requested");
                     self.commands.push_back(Command::Sstv);
+                } else if pkt.data().starts_with(b"IMAGE") {
+                    log::info!("CMD: image downlink requested");
+                    self.commands.push_back(Command::Image);
                 } else {
                     log::warn!("CMD: unknown payload: {}", kiss::fmt_payload(pkt.data()));
                 }
@@ -69,7 +72,14 @@ impl<R: SerialRead> CommandLink for PayloadLink<R> {
     /// KISS-encodes the message and writes it to the serial link before returning.
     fn send(&self, message: Message) {
         let dest = message.dest(&self.routes);
-        log::info!(
+        // An image downlink is thousands of binary chunks; logging each one
+        // would flood the console and slow the transfer.
+        let level = match message {
+            Message::ImageData { .. } => log::Level::Debug,
+            _ => log::Level::Info,
+        };
+        log::log!(
+            level,
             "Sending '{}' to {}:{}",
             String::from_utf8_lossy(&message.payload()),
             dest.node,

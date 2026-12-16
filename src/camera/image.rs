@@ -37,6 +37,11 @@ impl Image {
         self.height
     }
 
+    /// The row-major pixel grid.
+    pub fn pixels(&self) -> &[RgbPixel] {
+        &self.pixels
+    }
+
     /// Mutable access to the row-major pixel grid, e.g. for overlays.
     pub fn pixels_mut(&mut self) -> &mut [RgbPixel] {
         &mut self.pixels

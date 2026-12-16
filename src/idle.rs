@@ -1,9 +1,11 @@
 //! The beacon's main loop: wait for commands on the payload link and service
-//! them — capture-and-transmit SSTV on request, and apply firmware updates.
+//! them — capture-and-transmit SSTV or a JPEG image on request, and apply
+//! firmware updates.
 
 use crate::audio::AudioChannel;
 use crate::camera::Camera;
 
+use crate::downlink_image::downlink_image;
 use crate::error::ReportIfErr;
 use crate::link::{Command, CommandLink, Message};
 use crate::transmit_sstv::transmit_sstv;
@@ -15,6 +17,8 @@ use crate::update::update;
 /// - [`Command::Sstv`] captures and transmits an SSTV image per camera (see
 ///   [`transmit_sstv`]), bracketed by [`Busy`](Message::Busy) /
 ///   [`Available`](Message::Available) status messages.
+/// - [`Command::Image`] downlinks a JPEG of at most `max_image_bytes` from the
+///   first camera slot (see [`downlink_image`]), bracketed the same way.
 /// - [`Command::UpdateAnnounced`] hands off to the firmware [`update`] session,
 ///   which reboots into the new image on success.
 /// - Any other command, and any link error, is ignored after reporting.
@@ -26,12 +30,19 @@ pub fn idle<L: CommandLink>(
     link: &mut L,
     mut cameras: Vec<Option<Box<dyn Camera>>>,
     audio: &mut impl AudioChannel,
+    max_image_bytes: usize,
 ) -> ! {
     loop {
         match link.receive().report_if_err(&*link) {
             Ok(Some(Command::Sstv)) => {
                 link.send(Message::Busy);
                 let _ = transmit_sstv(&mut cameras, audio).report_if_err(&*link);
+                link.send(Message::Available);
+            }
+            Ok(Some(Command::Image)) => {
+                link.send(Message::Busy);
+                let camera = cameras.first_mut().and_then(|slot| slot.as_deref_mut());
+                let _ = downlink_image(camera, &*link, max_image_bytes).report_if_err(&*link);
                 link.send(Message::Available);
             }
             #[cfg(target_os = "espidf")]
@@ -63,7 +74,7 @@ mod tests {
         let cameras: Vec<Option<Box<dyn Camera>>> = Vec::new();
 
         let outcome = catch_unwind(AssertUnwindSafe(|| {
-            idle(&mut link, cameras, &mut audio);
+            idle(&mut link, cameras, &mut audio, usize::MAX);
         }));
         assert!(
             outcome.is_err(),
@@ -76,6 +87,12 @@ mod tests {
     fn sstv_command_is_bracketed_by_busy_and_available() {
         let link = run_idle(vec![ok(Command::Sstv)]);
         assert_eq!(link.sent_kinds(), ["BUSY", "AVAILABLE"]);
+    }
+
+    #[test]
+    fn image_command_without_camera_reports_error_between_busy_and_available() {
+        let link = run_idle(vec![ok(Command::Image)]);
+        assert_eq!(link.sent_kinds(), ["BUSY", "ERROR", "AVAILABLE"]);
     }
 
     #[test]

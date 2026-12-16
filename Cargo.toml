@@ -30,6 +30,7 @@ esp-idf-svc = { git = "https://github.com/esp-rs/esp-idf-svc.git" }
 
 [dependencies]
 embedded-hal = "1"
+jpeg-encoder = { version = "0.7", default-features = false }
 log = "0.4"
 sstv = { version = "0.2", default-features = false, features = ["alloc"] }
 

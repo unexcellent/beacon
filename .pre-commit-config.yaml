@@ -1,6 +1,10 @@
 default_install_hook_types: [commit-msg, pre-commit]
 default_stages: [pre-commit, pre-merge-commit]
 minimum_pre_commit_version: 3.2.0
+# Pinned because nodeenv's default picks the newest nodejs.org release and
+# cannot parse pre-release versions such as 27.0.0-alpha.
+default_language_version:
+  node: 24.21.0
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
